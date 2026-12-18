@@ -61,7 +61,7 @@ export default function App() {
     if (saved) return saved;
     // Deployed behind the bundled server (same origin): talk WebSocket to ourselves.
     if (window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost') {
-      return `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}`;
+      return `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws`;
     }
     return 'ws://127.0.0.1:8787';
   });

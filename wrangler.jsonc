@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "unhinged",
+  "main": "worker/worker.js",
+  "compatibility_date": "2025-04-01",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/ws", "/ws/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "LOBBY", "class_name": "LobbyDO" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_classes": ["LobbyDO"] }
+  ]
+}
