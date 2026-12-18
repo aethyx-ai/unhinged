@@ -7,7 +7,7 @@ import { NetClient, type RoomState } from './game/net';
 
 type Screen = 'menu' | 'customize' | 'shop' | 'leaderboards' | 'settings' | 'howto' | 'lobbyLocal' | 'lobbyOnline' | 'game' | 'results' | 'pause';
 interface Profile { name: string; colorIdx: number; hat: string; coins: number; unlocked: string[]; stats: { played: number; wins: number; kos: number; bestScore: number }; muted: boolean; music: boolean; shake: boolean; quality: string; }
-const DEFAULT_PROFILE: Profile = { name: 'you', colorIdx: 0, hat: 'crown', coins: 250, unlocked: ['crown', 'none'], stats: { played: 0, wins: 0, kos: 0, bestScore: 0 }, muted: false, music: true, shake: true, quality: 'high' };
+const DEFAULT_PROFILE: Profile = { name: 'you', colorIdx: 0, hat: 'crown', coins: 250, unlocked: ['crown', 'none'], stats: { played: 0, wins: 0, kos: 0, bestScore: 0 }, muted: false, music: true, shake: true, quality: 'auto' };
 function loadProfile(): Profile {
   try { const raw = localStorage.getItem('unhinged-profile'); if (raw) return { ...DEFAULT_PROFILE, ...JSON.parse(raw) }; } catch { /* */ }
   return { ...DEFAULT_PROFILE };
@@ -35,7 +35,7 @@ const FAKE_LB = [
   { name: 'NoScopeNana', score: 9210, wins: 29 }, { name: 'Sir Flailsalot', score: 8740, wins: 26 }, { name: 'Rizzler', score: 7905, wins: 22 },
   { name: 'PixelMan', score: 7010, wins: 19 }, { name: 'Wobbles', score: 5980, wins: 15 },
 ];
-const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0 || new URLSearchParams(window.location.search).has('touch'));
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -71,6 +71,7 @@ export default function App() {
   const [fillBots, setFillBots] = useState(true);
   const [lastSetup, setLastSetup] = useState<{ mode: ModeId; arenaId: string; players: PlayerCfg[]; duration: number } | null>(null);
   const [partnerNotice, setPartnerNotice] = useState('');
+  const [engineError, setEngineError] = useState(false);
   const toastId = useRef(1);
   const setupRef = useRef(lastSetup); setupRef.current = lastSetup;
 
@@ -120,6 +121,7 @@ export default function App() {
     gameRef.current = game;
     (window as any).__unhinged = game;
     game.settings.screenShake = profileRef.current.shake;
+    game.settings.quality = profileRef.current.quality;
     let cancelled = false;
     (async () => {
       try {
@@ -129,7 +131,7 @@ export default function App() {
         startDemo(game, profileRef.current);
       } catch (e) {
         console.error('Engine failed to start', e);
-        pushToast('Graphics failed to load — check your browser/WebGL.');
+        setEngineError(true);
       }
     })();
     return () => { cancelled = true; game.destroy(); gameRef.current = null; };
@@ -297,6 +299,15 @@ export default function App() {
   return (
     <div className="app">
       <div id="game-canvas" ref={mountRef} />
+      {engineError && (
+        <div className="modal-dim" style={{ zIndex: 60 }}>
+          <div className="panel-dark" style={{ textAlign: 'center', maxWidth: 440 }}>
+            <h1 style={{ fontFamily: 'Impact, sans-serif', fontSize: 36, margin: '4px 0' }}>⚠️ GRAPHICS UNAVAILABLE</h1>
+            <p className="small-note">Your browser could not start WebGL, so UNHINGED cannot render. This usually means hardware acceleration is fully blocked. Try: enabling “Use hardware acceleration” in your browser settings, updating your graphics drivers, or using a recent Chrome/Safari/Edge/Firefox. Low-end devices without hardware acceleration are otherwise supported automatically (Settings → Quality: Auto/Low).</p>
+            <button className="btn-brush yellow mt" style={{ width: 'auto' }} onClick={() => window.location.reload()}>↻ RETRY</button>
+          </div>
+        </div>
+      )}
 
       {/* ---------- MENU ---------- */}
       {screen === 'menu' && (
@@ -430,8 +441,9 @@ export default function App() {
             </div>
             <div className="kicker mt">Quality</div>
             <div className="slot-row">
-              {['low', 'high'].map(q => <button key={q} className={`chip ${profile.quality === q ? 'on' : ''}`} onClick={() => patchProfile({ quality: q })}>{q === 'low' ? 'Laptop-friendly' : 'Pretty'}</button>)}
+              {[['auto', 'Auto (recommended)'], ['low', 'Low — potato mode'], ['high', 'High — pretty']].map(([q, label]) => <button key={q} className={`chip ${profile.quality === q ? 'on' : ''}`} onClick={() => { patchProfile({ quality: q }); gameRef.current?.setQuality(q); }}>{label}</button>)}
             </div>
+            <p className="small-note mt">Auto detects your device: phones, integrated graphics, and computers **without hardware acceleration** automatically get capped resolution, no MSAA, lighter shadows and adaptive scaling so the game stays smooth. Low forces that mode everywhere; High forces full effects.</p>
             <div className="kicker mt">Online server URL (for private rooms / LAN)</div>
             <div className="join-row" style={{ maxWidth: 520 }}>
               <input className="txt-input" style={{ flex: 1 }} value={serverUrl} onChange={e => setServerUrl(e.target.value)} placeholder="ws://127.0.0.1:8787" />
@@ -463,6 +475,7 @@ export default function App() {
               <tr><td><b>F or double-tap WASD</b></td><td>Dodge dash</td></tr>
               <tr><td><b>Right-drag / wheel</b></td><td>Orbit camera / zoom</td></tr>
               <tr><td><b>E while falling at an edge</b></td><td>Cling to the ledge! Mash movement / punch to struggle free when grabbed</td></tr>
+              <tr><td><b>📱 Touch</b></td><td>Left stick moves (push gently to walk, fully to run), buttons for Punch/Kick/Grab/Throw/Block/Dodge/Jump, swipe the arena to orbit the camera, pinch to zoom. Rotate to landscape for the full view.</td></tr>
             </tbody></table>
             <p className="small-note mt">When grabbed, mash buttons to break free — or counter-grab a tired holder. KOs fill the red meter; ring-outs score big. Random arena events (low gravity, earthquakes, giant hands, clones...) strike every ~30s. Friendship is optional.</p>
             <button className="btn-brush dark mt" style={{ width: 'auto' }} onClick={() => { sfx.click(); setScreen('menu'); }}>← BACK</button>
@@ -592,6 +605,7 @@ export default function App() {
               <div>Grab <b>E</b></div><div>Punch <b>🖱️</b></div><div>Kick <b>Q</b></div><div>Throw <b>R</b></div><div>Block <b>Shift</b></div><div>Jump <b>Space</b></div>
             </div>}
           </div>
+          {isTouch && <div className="rotate-hint">🔄 Rotate your phone — landscape fits the whole arena</div>}
           {banner && <div className="banner-center" key={banner.key}><div className="b1">{banner.t}</div>{banner.s && <div className="b2">{banner.s}</div>}</div>}
           <div className="toasts">{toasts.map(t => <div key={t.id} className="toast">{t.text}</div>)}</div>
           {isTouch && screen === 'game' && <TouchControls gameRef={gameRef} />}
@@ -668,7 +682,7 @@ function TouchControls({ gameRef }: { gameRef: React.RefObject<Game | null> }) {
   const knobRef = useRef<HTMLDivElement>(null);
   const pidRef = useRef<number | null>(null);
   const setTouch = (patch: Partial<any>) => { const g = gameRef.current; if (g) Object.assign(g.touch, patch); };
-  const press = (patch: Partial<any>) => { const g = gameRef.current; if (!g) return; Object.assign(g.touchPressed, patch); Object.assign(g.touch, patch); };
+  const press = (patch: Partial<any>) => { const g = gameRef.current; if (!g) return; sfx.ensure(); Object.assign(g.touchPressed, patch); Object.assign(g.touch, patch); };
   const release = (patch: Partial<any>) => { const g = gameRef.current; if (!g) return; for (const k of Object.keys(patch)) (g.touch as any)[k] = false; };
   const onStick = (e: React.PointerEvent) => {
     const el = stickRef.current; if (!el) return;
@@ -686,7 +700,7 @@ function TouchControls({ gameRef }: { gameRef: React.RefObject<Game | null> }) {
   return (
     <div className="touch-ui">
       <div ref={stickRef} className="stick-zone"
-        onPointerDown={e => { pidRef.current = e.pointerId; (e.target as HTMLElement).setPointerCapture(e.pointerId); onStick(e); }}
+        onPointerDown={e => { sfx.ensure(); pidRef.current = e.pointerId; try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ } onStick(e); }}
         onPointerMove={e => { if (pidRef.current === e.pointerId) onStick(e); }}
         onPointerUp={() => { pidRef.current = null; setTouch({ mx: 0, mz: 0 }); if (knobRef.current) knobRef.current.style.transform = ''; }}
         onPointerCancel={() => { pidRef.current = null; setTouch({ mx: 0, mz: 0 }); }}>
@@ -699,7 +713,9 @@ function TouchControls({ gameRef }: { gameRef: React.RefObject<Game | null> }) {
         <button className="tbtn" onPointerDown={() => press({ grab: true, grabHeld: true })} onPointerUp={() => release({ grab: true, grabHeld: true })}>✊ Grab</button>
         <button className="tbtn" onPointerDown={() => press({ toss: true })} onPointerUp={() => release({ toss: true })}>🚀 Throw</button>
         <button className="tbtn" onPointerDown={() => press({ block: true })} onPointerUp={() => release({ block: true })}>🛡️ Block</button>
+        <button className="tbtn" onPointerDown={() => press({ dodge: true })} onPointerUp={() => release({ dodge: true })}>💨 Dodge</button>
       </div>
+      <div className="cam-hint">Swipe screen to orbit · pinch to zoom</div>
     </div>
   );
 }

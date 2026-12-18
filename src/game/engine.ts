@@ -97,25 +97,76 @@ export class Game {
     this.bindInput();
   }
 
+  // Effective-quality state (auto-detected in init, adjustable via setQuality)
+  private _swRenderer = false;      // SwiftShader / llvmpipe / no hardware acceleration
+  private _coarse = false;          // touch-first device
+  private _lowFx = false;           // effective low settings right now
+  private _prCap = 1.75; private _prCur = 1.75; private _emaDt = 1 / 60; private _prFrames = 0; private _prevTs = 0;
+  private _fxFactor = 1;
+  private _touchPointers = new Map<number, { x: number; y: number }>();
+  private _pinchDist = 0;
+
+  private detectSoftwareRenderer(): boolean {
+    try {
+      const c = document.createElement('canvas');
+      const gl = (c.getContext('webgl2') || c.getContext('webgl')) as WebGLRenderingContext | null;
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+      try { gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* */ }
+      return /swiftshader|llvmpipe|basic render|software/i.test(name);
+    } catch { return true; }
+  }
+  setQuality(q: string) {
+    this.settings.quality = q;
+    const auto = q === 'auto';
+    this._lowFx = q === 'low' || (auto && (this._coarse || this._swRenderer));
+    this._prCap = this._swRenderer ? 1 : this._lowFx ? 1.5 : 1.75;
+    this._fxFactor = this._swRenderer ? 0.35 : this._lowFx ? 0.55 : 1;
+    if (this.renderer) {
+      this._prCur = Math.min(this._prCur, this._prCap);
+      this.renderer.setPixelRatio(this._prCur);
+      const wantShadows = !this._swRenderer;
+      if (this.renderer.shadowMap.enabled !== wantShadows) {
+        this.renderer.shadowMap.enabled = wantShadows;
+        this.scene?.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) { const mats = Array.isArray(m.material) ? m.material : [m.material]; mats.forEach(mt => { mt.needsUpdate = true; }); } });
+      }
+      const sun = this.scene?.getObjectByName('sun') as THREE.DirectionalLight | undefined;
+      if (sun) {
+        sun.castShadow = wantShadows;
+        const size = this._lowFx ? 1024 : 2048;
+        if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+      }
+    }
+  }
+
   async init() {
     await RAPIER.init();
     // ONE persistent world for the engine's lifetime. Creating a replacement
     // World while the old one is abandoned corrupts Rapier body handles
     // (wasm memory out of bounds) — matches swap bodies, never worlds.
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    this._swRenderer = this.detectSoftwareRenderer();
+    this._coarse = window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window || new URLSearchParams(location.search).has('touch');
+    this.setQuality(this.settings.quality || 'auto');
+    this.renderer = new THREE.WebGLRenderer({ antialias: !this._swRenderer, powerPreference: this._swRenderer ? 'default' : 'high-performance' });
+    this._prCur = Math.min(window.devicePixelRatio || 1, this._prCap);
+    this.renderer.setPixelRatio(this._prCur);
     this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
-    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = !this._swRenderer; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.container.appendChild(this.renderer.domElement);
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, this.container.clientWidth / Math.max(1, this.container.clientHeight), 0.1, 400);
+    const startAspect = this.container.clientWidth / Math.max(1, this.container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(startAspect < 0.75 ? 76 : startAspect < 1.1 ? 68 : 58, startAspect, 0.1, 400);
     const onResize = () => {
       if (!this.renderer) return;
       const w = this.container.clientWidth, h = this.container.clientHeight;
-      this.renderer.setSize(w, h); this.camera.aspect = w / Math.max(1, h); this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h); this.camera.aspect = w / Math.max(1, h);
+      // Portrait phones get a wider vertical FOV so the arena fits horizontally
+      this.camera.fov = this.camera.aspect < 0.75 ? 76 : this.camera.aspect < 1.1 ? 68 : 58;
+      this.camera.updateProjectionMatrix();
     };
     window.addEventListener('resize', onResize);
     this.ready = true;
@@ -160,6 +211,34 @@ export class Game {
       this.camYaw -= dx * 0.005; this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.004, 0.12, 1.25);
     });
     el.addEventListener('wheel', (e) => { this.camDist = THREE.MathUtils.clamp(this.camDist + Math.sign(e.deltaY) * 1.2, 6, 20); }, { passive: true });
+    // Touch camera: 1-finger swipe orbits, 2-finger pinch zooms (canvas only —
+    // stick/buttons live in the HUD overlay and never reach this element).
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') return;
+      this._touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this._touchPointers.size === 2) {
+        const [a, b] = [...this._touchPointers.values()];
+        this._pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      }
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch' || !this._touchPointers.has(e.pointerId)) return;
+      const prev = this._touchPointers.get(e.pointerId)!;
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      this._touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this._touchPointers.size === 1) {
+        this.camYaw -= dx * 0.006;
+        this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.004, 0.12, 1.25);
+      } else if (this._touchPointers.size === 2 && this._pinchDist > 0) {
+        const [a, b] = [...this._touchPointers.values()];
+        const nd = Math.hypot(a.x - b.x, a.y - b.y);
+        if (nd > 0) this.camDist = THREE.MathUtils.clamp(this.camDist * (this._pinchDist / nd), 6, 22);
+        this._pinchDist = nd;
+      }
+    });
+    const endPointer = (e: PointerEvent) => { this._touchPointers.delete(e.pointerId); if (this._touchPointers.size < 2) this._pinchDist = 0; };
+    el.addEventListener('pointerup', endPointer);
+    el.addEventListener('pointercancel', endPointer);
   }
 
   // ---------- match setup ----------
@@ -219,7 +298,8 @@ export class Game {
     const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x8a7a5f, 1.05); this.scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xfff2d9, 2.4);
     sun.position.set(18, 30, 12); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.castShadow = !this._swRenderer;
+    sun.shadow.mapSize.set(this._lowFx ? 1024 : 2048, this._lowFx ? 1024 : 2048);
     sun.shadow.camera.left = -22; sun.shadow.camera.right = 22; sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22;
     sun.shadow.camera.far = 80; sun.shadow.bias = -0.0004;
     sun.name = 'sun'; this.scene.add(sun);
@@ -825,6 +905,7 @@ export class Game {
 
   private burst(at: THREE.Vector3, color: number, n: number, speed: number) {
     if (!this.arenaGroup) return;
+    n = Math.max(3, Math.round(n * this._fxFactor)); // fewer particles on low-end/software renderers
     const g = new THREE.Group(); g.position.copy(at); this.arenaGroup.add(g);
     const parts: Burst['parts'] = [];
     const geo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
@@ -910,7 +991,7 @@ export class Game {
 
     // ---- active control ----
     if (ent.body) {
-      let speed = 6.4;
+      let speed = 6.4 * (0.35 + 0.65 * THREE.MathUtils.clamp(moveLen, 0, 1)); // analog stick magnitude (keyboard = full)
       if (ent.blockHeld) speed = 2.6;
       if (ent.grabTarget || ent.grabProp) speed = 4.6;
       if (this.eventName === 'water' && ent.pos.y < this.waterLevel + 0.4) speed *= 0.55;
@@ -1368,6 +1449,23 @@ export class Game {
   // ---------- main loop ----------
   private frame(ts: number) {
     if (!this.ready) return;
+    // Adaptive resolution: hold frame pacing by scaling pixel ratio down/up.
+    // This is what keeps software-rendered (no hardware acceleration) devices smooth.
+    if (this._prevTs > 0) {
+      const raw = (ts - this._prevTs) / 1000;
+      if (raw > 0 && raw < 0.25) {
+        this._emaDt = this._emaDt * 0.95 + raw * 0.05;
+        if (++this._prFrames >= 90) {
+          this._prFrames = 0;
+          const minPr = this._swRenderer ? 0.55 : 0.75;
+          let next = this._prCur;
+          if (this._emaDt > 0.026 && next > minPr) next = Math.max(minPr, next - 0.25);
+          else if (this._emaDt < 0.0155 && next < this._prCap) next = Math.min(this._prCap, next + 0.25);
+          if (next !== this._prCur) { this._prCur = next; this.renderer.setPixelRatio(next); }
+        }
+      }
+    }
+    this._prevTs = ts;
     let dt = Math.min(0.05, (ts - this.lastTs) / 1000); this.lastTs = ts;
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.12; }
     this.time += dt * (this.paused ? 0 : 1);

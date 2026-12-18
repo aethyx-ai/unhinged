@@ -2,9 +2,12 @@
 html, body, #root { margin: 0; height: 100%; overflow: hidden; background: #0b1220; font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; color: #fff; }
 button { font-family: inherit; cursor: pointer; }
 input, select { font-family: inherit; }
-#game-canvas { position: absolute; inset: 0; }
-#game-canvas canvas { display: block; }
-.app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; user-select: none; }
+#game-canvas { position: absolute; inset: 0; touch-action: none; }
+#game-canvas canvas { display: block; touch-action: none; }
+.app { position: relative; width: 100vw; height: 100dvh; overflow: hidden; user-select: none; overscroll-behavior: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.hud { padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.rotate-hint { display: none; }
+.cam-hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); font-size: 11px; font-weight: 800; opacity: .75; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
 
 /* ---------- shared ----------
    Brush-stroke skewed panels like the key art */
@@ -137,7 +140,27 @@ table.lb tr.me td { background: rgba(255,196,0,.18); }
 @media (max-width: 760px) {
   .menu-left { padding: 16px 8px 14px 16px; }
   .ctrl-hints, .weaponslot-note { display: none; }
-  .hud-tl { max-width: 170px; } .score-row { font-size: 12px; }
-  .event-banner { font-size: 15px; max-width: 220px; }
-  .hud-btns { transform: translateX(calc(-50% + 130px)); }
+  .hud-tl { max-width: 170px; top: calc(8px + env(safe-area-inset-top, 0px)); } .score-row { font-size: 12px; padding: 3px 8px 3px 5px; }
+  .event-banner { font-size: 14px; max-width: 190px; padding: 8px 12px; }
+  .hud-btns { transform: translateX(calc(-50% + 120px)); top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .mode-pill { font-size: 16px; padding: 5px 16px 3px; }
+  .timer-pill { font-size: 20px; padding: 2px 16px; }
+  .portrait { width: 56px; height: 56px; font-size: 27px; }
+  .portrait .mini-crown { font-size: 18px; top: -12px; }
+  .hearts { font-size: 17px; }
+  .meter { width: 140px; }
+  .weapon-slot { width: 62px; height: 62px; font-size: 28px; }
+  .tbtns { grid-template-columns: repeat(3, 56px); bottom: calc(104px + env(safe-area-inset-bottom, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); gap: 8px; }
+  .tbtn { width: 56px; height: 56px; font-size: 11px; }
+  .stick-zone { width: 116px; height: 116px; left: calc(10px + env(safe-area-inset-left, 0px)); bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .stick-knob { width: 48px; height: 48px; left: 34px; top: 34px; }
+  .screen-dim { padding: 12px; }
+  .btn-brush { width: 270px; font-size: 17px; padding: 12px 16px; }
+  .btn-brush.yellow { font-size: 23px; }
+}
+@media (max-width: 760px) and (orientation: portrait) {
+  .rotate-hint { display: block; position: absolute; top: calc(74px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); background: rgba(12,16,26,.8); padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 900; white-space: nowrap; animation: pulse 2.2s infinite; }
+  /* keep the portrait scoreboard compact: top-4 + you */
+  .score-row:nth-child(n+5):not(.me) { display: none; }
+  .toasts { top: 150px; } .toast { font-size: 12.5px; max-width: 230px; }
 }
