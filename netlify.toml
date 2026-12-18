@@ -1,0 +1,14 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Single-page app: serve index.html for any path
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+# Note: this publishes the static game (full local/bot mode works anywhere).
+# Online multiplayer needs the WebSocket lobby server (server/server.mjs)
+# hosted separately (Render/Railway/Fly/VPS) — set its ws:// or wss:// URL
+# in the game's Settings after deploying it there.

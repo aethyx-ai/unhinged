@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/game/arenas.ts","./src/game/audio.ts","./src/game/characters.ts","./src/game/engine.ts","./src/game/net.ts","./vite.config.ts"],"version":"5.9.3"}

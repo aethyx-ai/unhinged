@@ -1,0 +1,14 @@
+# Render Blueprint — whole game (static client + WebSocket lobby) as one web service.
+# Local dev equivalents: npm run dev (5173) + npm run dev:server (8787).
+services:
+  - type: web
+    name: unhinged
+    runtime: node
+    plan: free
+    branch: main
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
